@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>QazCloud Дэшборд</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+<style>
+  :root{
+    --bg:#f3f4f6; --card:#ffffff; --text:#0f172a; --sub:#6b7280; --line:#e5e7eb;
+    --shadow:0 8px 26px rgba(2,6,23,.06);
+    --accent:#2563eb; --good:#22c55e; --info:#3b82f6; --warn:#f59e0b; --bad:#ef4444;
+  }
+  [data-theme="dark"]{
+    --bg:#0b1220; --card:#0f172a; --text:#e5e7eb; --sub:#94a3b8; --line:#1f2937;
+    --shadow:0 10px 28px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--text);background:var(--bg);transition:background .25s,color .25s}
+
+  .topbar{position:sticky;top:0;z-index:10;background:linear-gradient(180deg,var(--card) 0%,rgba(0,0,0,0) 100%);border-bottom:1px solid var(--line)}
+  .topbar-inner{max-width:1200px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;gap:16px}
+  .brand{display:flex;flex-direction:column;gap:2px}
+  .brand .title{font-weight:800;letter-spacing:.2px}
+  .brand .sub{font-size:12px;color:var(--sub)}
+  .spacer{flex:1}
+  .btn{appearance:none;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;font-weight:700;cursor:pointer;box-shadow:var(--shadow);transition:transform .2s}
+  .btn:hover{transform:translateY(-2px)}
+  .btn-ghost{background:transparent}
+
+  .wrap{max-width:1200px;margin:18px auto 28px;padding:0 16px}
+  .grid{display:grid;gap:16px}
+  .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .row{display:grid;gap:16px}
+  .row-3{grid-template-columns:2fr 1fr 1.4fr}
+  .row-2{grid-template-columns:1.3fr 1fr}
+  .monitoring{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:var(--shadow);transition:transform .25s ease, box-shadow .25s ease, border-color .25s}
+  .card:hover{transform:translateY(-2px); border-color:rgba(37,99,235,.35)}
+  .title{margin:0 0 12px;font-size:18px;font-weight:800}
+  .label{margin:4px 0 8px;font-size:14px;font-weight:700}
+  .note{margin-top:8px;text-align:center;color:var(--sub);font-weight:700;font-size:14px}
+
+  .chart-rect{width:100%;height:260px}
+  .chart-square{width:100%;aspect-ratio:1/1}
+  .chart-rect>canvas,.chart-square>canvas{display:block;width:100% !important;height:100% !important}
+
+  .mini{display:flex;flex-direction:column;gap:8px}
+  .mini h4{margin:0;font-size:14px;font-weight:800}
+  .metric{display:flex;align-items:baseline;gap:10px}
+  .metric .v{font-size:28px;font-weight:800;padding:6px 10px;border-radius:12px;background:rgba(37,99,235,.10)}
+  [data-theme="dark"] .metric .v{background:rgba(99,102,241,.18)}
+  .metric-alt .v{background:rgba(16,185,129,.16)}
+  .metric-warn .v{background:rgba(245,158,11,.18)}
+  .chart-mini{width:100%;height:110px}
+  .chart-mini>canvas{display:block;width:100% !important;height:100% !important}
+
+  /* Canvas — гарантированный hover */
+  .chart-rect>canvas, .chart-square>canvas, .chart-mini>canvas{ pointer-events:auto; cursor:crosshair; z-index:1; position:relative; }
+
+  /* Центральная дата/время */
+  .stamp{max-width:1200px;margin:6px auto 8px;padding:0 16px;text-align:center}
+  .stamp-inner{display:inline-flex;gap:10px;align-items:center;background:linear-gradient(180deg,rgba(59,130,246,.10),transparent 70%);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:var(--shadow)}
+  .stamp b{font-weight:800}
+  .stamp time{font-weight:700;color:var(--text)}
+
+  /* Print */
+  @media print{
+    :root{--bg:#fff; --card:#fff; --text:#111827; --line:#e5e7eb}
+    body{background:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+    .topbar,#btnPdf,#themeBtn{display:none!important}
+    .wrap{max-width:1000px;margin:0 auto}
+  }
+  /* Мобильные улучшения */
+
+/* отключаем эффект наведения на тач-устройства */
+@media (hover: hover) and (pointer: fine){
+  .card:hover{ transform: translateY(-2px); }
+}
+@media (hover: none){
+  .card:hover{ transform: none; }
+}
+
+/* плавные "резиновые" высоты графиков */
+.chart-rect{ height: clamp(180px, 34vw, 260px); }
+.chart-square{ aspect-ratio: 1 / 1; }
+.chart-mini{ height: clamp(90px, 22vw, 110px); }
+
+/* iOS safe-area у верхней панели */
+.topbar-inner{ padding-top: calc(14px + env(safe-area-inset-top)); }
+
+/* сетка: планшеты */
+@media (max-width: 1024px){
+  .grid.cards{ grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .row-3{ grid-template-columns: 1fr; }
+  .row-2{ grid-template-columns: 1fr; }
+  .monitoring{ grid-template-columns: 1fr 1fr; }
+}
+
+/* телефоны */
+@media (max-width: 640px){
+  .wrap{ padding: 0 12px; }
+  .grid.cards{ grid-template-columns: 1fr; }
+  .monitoring{ grid-template-columns: 1fr; }
+
+  .title{ font-size: 16px; }
+  .label{ font-size: 12px; margin-bottom: 6px; }
+  .metric .v{ font-size: 22px; }
+
+  /* уменьшаем внутренние отступы карточек для экономии пространства */
+  .card{ padding: 14px; }
+  .stamp-inner{ gap: 8px; padding: 6px 10px; }
+}
+
+/* чуть компактнее подписи легенд на узких экранах */
+@media (max-width: 400px){
+  .note{ font-size: 12px; }
+}
+
+/* мелкие UX штрихи на мобильных */
+html, body{ -webkit-tap-highlight-color: transparent; }
+canvas{ touch-action: pan-y pinch-zoom; }
+
+
+  /* PDF режим */
+  body.pdf-onepage{background:#fff}
+  body.pdf-onepage .topbar{position:static}
+  body.pdf-onepage .wrap{max-width:1000px;margin:0 auto;padding:0 0 14px 0}
+  body.pdf-onepage #dashboardRoot{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
+  body.pdf-onepage .row, body.pdf-onepage .row-2, body.pdf-onepage .row-3, body.pdf-onepage .monitoring, body.pdf-onepage .grid.cards{display:contents}
+  body.pdf-onepage .card{padding:14px}
+  body.pdf-onepage .title{margin-bottom:8px;font-size:16px}
+  body.pdf-onepage .label{margin:0 0 6px;font-size:13px}
+
+  body.pdf-onepage .cards .card{min-height:120px}
+  body.pdf-onepage .row-3 .card{min-height:270px}
+  body.pdf-onepage .row-2 .card{min-height:270px}
+  body.pdf-onepage .monitoring .panel{min-height:270px}
+
+  body.pdf-onepage .chart-rect{height:230px !important}
+  body.pdf-onepage .chart-square{height:230px !important; aspect-ratio:auto}
+  body.pdf-onepage .chart-mini{height:110px !important}
+
+  #busy{position:fixed;inset:0;background:rgba(255,255,255,.7);display:none;align-items:center;justify-content:center;font-weight:800;backdrop-filter:saturate(1.2) blur(2px);z-index:50;color:#0f172a}
+  [data-theme="dark"] #busy{background:rgba(0,0,0,.35);color:#e5e7eb}
+  #busy.show{display:flex}
+
+  body.pdf-clean #dashboardRoot,
+  body.pdf-clean .wrap{ filter: brightness(1.14) contrast(1.24) saturate(1.26); }
+  body.pdf-clean .card{ box-shadow:none !important; background:#ffffff !important; }
+  body.pdf-clean [style*="linear-gradient"]{ background:#ffffff; }
+</style>
+</head>
+<body data-theme="light">
+<div id="busy">Готовим PDF…</div>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="title">QazCloud Дэшборд</div>
+      <div class="sub">Обновлено: <span id="asOfSmall">—</span></div>
+    </div>
+    <div class="spacer"></div>
+    <button id="themeBtn" class="btn btn-ghost" title="Тема">🌙 Тёмная тема</button>
+    <button id="btnPdf" class="btn">Скачать PDF</button>
+  </div>
+</div>
+
+<div class="stamp">
+  <div class="stamp-inner">
+    <b>Дэшборд</b>
+    <time id="asOf"></time>
+  </div>
+</div>
+
+<div class="wrap" id="dashboardRoot">
+
+  <!-- CSV данные -->
+  <script id="csv-data" type="text/plain">
+dataset,label,value
+itsm_sla,май,92
+itsm_sla,июнь,94
+itsm_sla,июль,90
+itsm_sla,август,95
+itsm_sla,сентябрь,93
+
+kb_new,май,5
+kb_new,июнь,6
+kb_new,июль,4
+kb_new,август,7
+kb_new,сентябрь,3
+
+outlook_login,май,3
+outlook_login,июнь,5
+outlook_login,июль,10
+outlook_login,август,15
+outlook_login,сентябрь,20
+
+prtg_status,Monitoring of system PRTG,0,1,13,0,0
+prtg_status,ID Support / TOO QAZCLOUD,2,19,460,5,23
+prtg_status,SAP Support / TOO QAZCLOUD,0,6,339,0,3
+prtg_status,IT Support / AO Самрук Казына ДИТ,0,0,450,1,0
+prtg_status,DOC Support / AO Самрук Казына ДИТ,0,4,0,0,0
+prtg_status,Web Support / AO Самрук Казына ДИТ,0,12,10,9,0
+prtg_status,PGM Support / AO Самрук Казына ДИТ,0,0,19,0,0
+prtg_status,MPS Support / TOO KtCloud Lab,0,0,35,4,1
+prtg_status,Security Support / AO Самрук Казына ИБ,5,0,8,2,0
+prtg_status,SIP Support / TOO Itellect,0,0,3,0,0
+prtg_status,SKUD,6,21,188,3,0
+/* ===== Мобильные доработки Chart.js ===== */
+
+/* Форс-ресайз графиков при смене ориентации и при показе/скрытии панели адреса */
+function resizeAllCharts(){
+  if (!window.Chart) return;
+  for (const id in Chart.instances){
+    const ch = Chart.instances[id];
+    if (ch) { try { ch.resize(); } catch(e){} }
+  }
+}
+
+window.addEventListener('orientationchange', ()=> {
+  setTimeout(resizeAllCharts, 250);
+});
+window.addEventListener('resize', ()=> {
+  // дебаунс чтобы не дергать слишком часто
+  clearTimeout(window.__rzT);
+  window.__rzT = setTimeout(resizeAllCharts, 120);
+});
+
+/* На iOS иногда canvas рендерится мягче: попросим высокую плотность пикселей */
+Chart.defaults.devicePixelRatio = function(context){
+  // для PDF/печати оставим как есть
+  if (document.body.classList.contains('pdf-onepage')) return 2;
+  // для экранов — использовать фактический DPR, но не более 3
+  return Math.min(window.devicePixelRatio || 1, 3);
+};
+
+  </script>
+
+  <!-- Верхние карточки -->
+  <div class="grid cards">
+    <div class="card mini reveal">
+      <h4>Служба поддержки Service Desk</h4>
+      <div class="metric metric-alt"><div class="v">15 мин</div></div>
+      <div class="subtle">Среднее время реакции</div>
+    </div>
+
+    <div class="card mini reveal" style="align-items:center">
+      <h4>Антивирус Kaspersky</h4>
+      <div class="chart-mini" style="width:160px"><canvas id="kasperskyGaugeMini"></canvas></div>
+    </div>
+
+    <div class="card mini reveal" style="background:linear-gradient(180deg, rgba(59,130,246,.10), transparent 60%)">
+      <h4>Система визуализации контента</h4>
+      <div class="metric"><div class="v">15 мин</div></div>
+      <div class="subtle">Среднее время реакции</div>
+    </div>
+
+    <div class="card mini reveal" style="background:linear-gradient(180deg, rgba(245,158,11,.14), transparent 60%)">
+      <h4 style="line-height:1.25">Плановые профилактические работы кроссовых и северных помещений</h4>
+      <div class="metric metric-warn"><div class="v">30</div></div>
+      <div class="subtle">заявок</div>
+    </div>
+  </div>
+
+  <!-- Ряд 1 -->
+  <div class="row row-3" style="margin-top:16px">
+    <div class="card reveal">
+      <h3 class="title">MS Office измерение наличие обновлений</h3>
+      <div class="chart-rect"><canvas id="officeVersionChart"></canvas></div>
+    </div>
+
+    <div class="card reveal">
+      <h3 class="title">VPN</h3>
+      <div class="chart-square"><canvas id="vpnChart"></canvas></div>
+      <div class="note">Доступность VPN: <span id="vpnAvailabilityText">95%</span></div>
+    </div>
+
+    <div class="card reveal">
+      <h3 class="title">Microsoft Office</h3>
+      <div class="chart-rect"><canvas id="servicesChart"></canvas></div>
+      <div class="note">Время входа в Outlook</div>
+    </div>
+  </div>
+
+  <!-- Ряд 2 -->
+  <div class="row row-2" style="margin-top:16px">
+    <div class="card reveal" id="kbCard">
+      <h3 class="title">База знаний</h3>
+      <div class="label">Новые статьи БЗ (шт)</div>
+      <div class="chart-rect" style="height:220px"><canvas id="kbArticlesChart"></canvas></div>
+    </div>
+    <div class="card reveal" id="itsmCard">
+      <h3 class="title">ITSM-система и База знаний</h3>
+      <div class="label">SLA выполнения заявок (%)</div>
+      <div class="chart-rect" style="height:220px"><canvas id="itsmSlaGauge"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Ряд 3 -->
+  <div class="card reveal" style="margin-top:16px">
+    <h3 class="title">Мониторинг</h3>
+    <div class="monitoring">
+      <div class="panel">
+        <div class="label">DNS</div>
+        <div class="chart-rect"><canvas id="dnsChart"></canvas></div>
+        <div class="note">Измерение: доступность 90% времени</div>
+      </div>
+
+      <div class="panel">
+        <div class="label">PRTG</div>
+        <div class="chart-rect"><canvas id="prtgChart"></canvas></div>
+      </div>
+
+      <div class="panel">
+        <div class="label">Active Directory</div>
+        <div class="chart-rect"><canvas id="prtgPieChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* анимации появления */
+document.documentElement.classList.add('js');
+setTimeout(()=>document.querySelectorAll('.reveal').forEach(el=>el.classList.add('in')), 400);
+
+/* дата/время */
+const stamp = new Date().toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+document.getElementById('asOf').textContent = stamp;
+document.getElementById('asOfSmall').textContent = stamp;
+
+/* утилиты */
+const cssVar = (n) => getComputedStyle(document.body).getPropertyValue(n).trim();
+const gridCol = () => cssVar('--line') || '#e5e7eb';
+const textCol = () => cssVar('--text') || '#111827';
+
+/* CSV -> объект */
+function parseCSV(text){
+  const lines = text.trim().split(/\r?\n/).slice(1);
+  const out = {};
+  for (const rawLine of lines){
+    const line = rawLine.trim();
+    if (!line || line.startsWith('/*')) continue;
+    const first = line.indexOf(','), last = line.lastIndexOf(',');
+    if (first === -1 || last === -1 || last === first) continue;
+    const dataset = line.slice(0, first).trim();
+    const label   = line.slice(first+1, last).trim();
+    const valueRaw= line.slice(last+1).trim();
+    const num = Number(valueRaw.replace('%',''));
+    (out[dataset] ||= []).push({label, value: isNaN(num) ? valueRaw : num});
+  }
+  return out;
+}
+const data = parseCSV(document.getElementById('csv-data').textContent);
+
+/* Глобальные hover/tooltip */
+Chart.defaults.interaction = { mode:'nearest', intersect:false, axis:'xy' };
+Chart.defaults.animation = {duration: 1200, easing: 'easeOutQuart'};
+Chart.defaults.plugins.legend.labels.boxWidth = 10;
+Chart.defaults.plugins.legend.labels.usePointStyle = true;
+Chart.defaults.plugins.tooltip.enabled = true;
+Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(15,23,42,0.92)';
+Chart.defaults.plugins.tooltip.titleColor = '#fff';
+Chart.defaults.plugins.tooltip.bodyColor  = '#fff';
+Chart.defaults.plugins.tooltip.borderColor= 'rgba(255,255,255,.12)';
+Chart.defaults.plugins.tooltip.borderWidth= 1;
+Chart.defaults.plugins.tooltip.padding   = 10;
+Chart.defaults.plugins.tooltip.boxPadding= 6;
+
+/* Шаблон общих событий для графиков */
+const CHART_EVENTS = ['mousemove','mouseout','click','touchstart','touchmove'];
+
+/* ------- MS Office версия (line) ------- */
+(() => {
+  const officeTrack = [
+    {date:'02.09.2025', version:2408, full:'Версия 2408 (Build 16.0.17830.20156)'},
+    {date:'03.09.2025', version:2408, full:'Версия 2408 (Build 16.0.17830.20156)'},
+    {date:'04.09.2025', version:2408, full:'Версия 2408 (Build 16.0.17858.20180)'},
+    {date:'05.09.2025', version:2408, full:'Версия 2408 (Build 16.0.17890.20185)'},
+    {date:'07.09.2025', version:2408, full:'Версия 2408 (Build 16.0.17890.20185)'},
+    {date:'08.09.2025', version:2409, full:'Версия 2409 (Build 16.0.17900.20020)'},
+    {date:'09.09.2025', version:2410, full:'Версия 2410 (Build 16.0.18000.20005)'},
+    {date:'10.09.2025', version:2411, full:'Версия 2411 (Build 16.0.18100.20010)'}
+  ];
+  const labels = officeTrack.map(x=>x.date);
+  const values = officeTrack.map(x=>x.version);
+
+  const axisLabel = { id:'axisLabel', afterDraw(c){
+    const {ctx, chartArea:{bottom, left, right}} = c;
+    ctx.save(); ctx.fillStyle=textCol(); ctx.font='700 17px Inter, system-ui, sans-serif';
+    ctx.textAlign='center'; ctx.fillText('Версия/Дата', (left+right)/2, bottom + 76); ctx.restore();
+  }};
+
+  new Chart(document.getElementById('officeVersionChart'),{
+    type:'line',
+    data:{ labels,
+      datasets:[{
+        data: values,
+        borderColor: cssVar('--accent'),
+        backgroundColor:'rgba(37,99,235,.14)',
+        tension:.35, fill:true,
+        pointRadius:4, pointHoverRadius:8, pointHitRadius:16,
+        pointBackgroundColor:'#0ea5e9', pointBorderColor:'#fff', pointBorderWidth:2
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false, events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      layout:{ padding:{ bottom: 36 } },
+      plugins:{
+        legend:{display:false},
+        tooltip:{callbacks:{ title:(items)=> items[0].label, label:(i)=> officeTrack[i.dataIndex].full }}
+      },
+      scales:{
+        x:{ grid:{color:gridCol()}, ticks:{ maxRotation:40, minRotation:40 } },
+        y:{ grid:{color:gridCol()}, ticks:{ stepSize:1, callback:(v)=> v }, suggestedMin:2407.5, suggestedMax:2411.5 }
+      }
+    },
+    plugins:[axisLabel]
+  });
+})();
+
+/* ------- VPN (doughnut) ------- */
+(() => {
+  const registered = 15, closed = 55, availability = 95;
+  const CenterText = { id:'vpnCenter', afterDraw(chart){
+    const m = chart.getDatasetMeta(0); if (!m?.data?.length) return;
+    const {ctx} = chart; const {x,y} = m.data[0];
+    ctx.save(); ctx.fillStyle=textCol(); ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.font='800 26px Inter, system-ui, sans-serif'; ctx.fillText(`${availability}%`, x, y);
+    ctx.restore();
+  }};
+  new Chart(document.getElementById('vpnChart'), {
+    type:'doughnut',
+    data:{ labels:['Зарегистрированные','Закрытые'],
+      datasets:[{ data:[registered, closed], backgroundColor:['#60a5fa','#22c55e'], borderWidth:0, hoverOffset:6 }]},
+    options:{ responsive:true, maintainAspectRatio:false, cutout:'68%', events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{position:'right'}, tooltip:{callbacks:{label:(c)=> `${c.label}: ${c.raw}`}} }
+    },
+    plugins:[CenterText]
+  });
+  document.getElementById('vpnAvailabilityText').textContent = availability + '%';
+})();
+
+/* ------- Outlook login (bar horizontal) ------- */
+(() => {
+  const months = (data.outlook_login||[]).map(d=>d.label);
+  const values = (data.outlook_login||[]).map(d=>d.value);
+  new Chart(document.getElementById('servicesChart'), {
+    type:'bar',
+    data:{ labels: months, datasets:[{ data: values, backgroundColor: cssVar('--accent'), borderRadius: 6, barThickness: 16 }]},
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false, events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{label:(c)=>`${c.raw} сек`}} },
+      scales:{
+        x:{ beginAtZero:true, min:0, max:25, ticks:{ stepSize:5, callback:(v)=> `${v} сек` }, grid:{ color:gridCol() }},
+        y:{ grid:{ display:false }, ticks:{ autoSkip:false } }
+      }
+    }
+  });
+})();
+
+/* ------- ITSM + БЗ ------- */
+(() => {
+  const slaItems = data.itsm_sla || [];
+  const sla = slaItems.length ? slaItems[slaItems.length-1].value : 93;
+
+  new Chart(document.getElementById('itsmSlaGauge'), {
+    type: 'doughnut',
+    data: { labels: ['SLA',''],
+      datasets: [{ data: [sla, Math.max(0,100-sla)], backgroundColor: ['#22c55e','#e5e7eb'], borderWidth:0, hoverOffset:6 }]},
+    options: { responsive:true, maintainAspectRatio:false, rotation:-90, circumference:180, cutout:'70%', events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{display:false}, tooltip:{enabled:true, callbacks:{label:()=>`SLA: ${sla}%`, title:()=>''}} }
+    },
+    plugins:[{
+      id:'centerText',
+      afterDraw(chart){
+        const {ctx, chartArea} = chart; if (!chartArea) return;
+        const cx = chartArea.left + chartArea.width / 2;
+        const cy = chartArea.top + chartArea.height * 0.78;
+        ctx.save(); ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=textCol();
+        ctx.shadowColor='rgba(0,0,0,.08)'; ctx.shadowBlur=2;
+        ctx.font='800 28px Inter, system-ui, sans-serif'; ctx.fillText(`${sla}%`, cx, cy);
+        ctx.shadowBlur=0; ctx.font='700 12px Inter, system-ui, sans-serif'; ctx.fillText('за месяц', cx, cy+22);
+        ctx.restore();
+      }
+    }]
+  });
+
+  const kb = data.kb_new || [];
+  new Chart(document.getElementById('kbArticlesChart'), {
+    type: 'bar',
+    data: { labels: kb.map(x=>x.label), datasets:[{ data: kb.map(x=>x.value), backgroundColor:'#3b82f6', borderRadius:6, barThickness:14 }]},
+    options: { responsive:true, maintainAspectRatio:false, events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{display:false}, tooltip:{callbacks:{label:(c)=>`Статей: ${c.raw}`}} },
+      scales:{ x:{ grid:{display:false} }, y:{ beginAtZero:true, grid:{color:gridCol()} } }
+    }
+  });
+})();
+
+/* ------- Касперский (мини-гейдж) ------- */
+(() => {
+  const healthy = 100; const rest = 100 - healthy;
+  const CenterText = { id:'kasCenter', afterDraw(chart){
+    const m = chart.getDatasetMeta(0); if(!m?.data?.length) return;
+    const {x,y} = m.data[0]; const ctx = chart.ctx;
+    ctx.save(); ctx.fillStyle = textCol(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '800 22px Inter, system-ui, sans-serif'; ctx.fillText(`${healthy}%`, x, y);
+    ctx.font = '700 11px Inter, system-ui, sans-serif'; ctx.fillText('актуально', x, y+16); ctx.restore();
+  }};
+  new Chart(document.getElementById('kasperskyGaugeMini'),{
+    type:'doughnut',
+    data:{ labels:['Актуальные базы','Требуют обновления'],
+      datasets:[{ data:[healthy, rest], backgroundColor:['#22c55e','#e5e7eb'], borderWidth:0, hoverOffset:6 }]},
+    options:{
+      responsive:true, maintainAspectRatio:false, cutout:'72%', events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{display:false},
+        tooltip:{callbacks:{ title:()=> 'Kaspersky', label:(c)=> c.dataIndex===0 ? `Актуальные базы: ${healthy}%` : `Требуют обновления: ${rest}%`}}
+      }
+    },
+    plugins:[CenterText]
+  });
+})();
+
+/* ------- Мониторинг: DNS + PRTG + AD ------- */
+(() => {
+  // DNS
+  const avail = 90;
+  new Chart(document.getElementById('dnsChart'),{
+    type:'doughnut',
+    data:{labels:['Доступно','Недоступно'], datasets:[{data:[avail,100-avail], backgroundColor:['#22c55e','#e5e7eb'], borderWidth:0, hoverOffset:6}]},
+    options:{responsive:true, maintainAspectRatio:false, cutout:'68%', events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{ legend:{display:false}, tooltip:{enabled:true, callbacks:{label:(c)=> `${c.label}: ${c.raw}%`}} }},
+    plugins:[{id:'dnsCenter', afterDraw(c){ const m=c.getDatasetMeta(0).data[0]; if(!m)return; const {ctx}=c; ctx.save(); ctx.fillStyle=textCol(); ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='800 24px Inter, system-ui, sans-serif'; ctx.fillText(avail+'%', m.x, m.y); ctx.font='700 12px Inter, system-ui, sans-serif'; ctx.fillText('времени', m.x, m.y+20); ctx.restore(); }}]
+  });
+
+  // PRTG из CSV
+  const raw = document.getElementById('csv-data').textContent.trim().split(/\r?\n/).slice(1);
+  const prtg = [];
+  for (const line of raw){
+    if (!line.startsWith('prtg_status,')) continue;
+    const p = line.split(',');
+    const down    = Number(p[p.length - 5]);
+    const warn    = Number(p[p.length - 4]);
+    const up      = Number(p[p.length - 3]);
+    const paused  = Number(p[p.length - 2]);
+    const unusual = Number(p[p.length - 1]);
+    const label   = p.slice(1, p.length - 5).join(',').trim();
+    prtg.push({label, down, warn, up, paused, unusual});
+  }
+
+  const labels = prtg.map(x=>x.label);
+  new Chart(document.getElementById('prtgChart'),{
+    type:'bar',
+    data:{
+      labels,
+      datasets:[
+        {label:'Отклонено',      data:prtg.map(x=>x.down),    backgroundColor:'#ef4444', stack:'s', borderRadius:6, barThickness:16},
+        {label:'Warning',        data:prtg.map(x=>x.warn),    backgroundColor:'#f59e0b', stack:'s', borderRadius:6, barThickness:16},
+        {label:'Выполненные',    data:prtg.map(x=>x.up),      backgroundColor:'#22c55e', stack:'s', borderRadius:6, barThickness:16},
+        {label:'На паузе',       data:prtg.map(x=>x.paused),  backgroundColor:'#3b82f6', stack:'s', barThickness:16, borderRadius:6},
+        {label:'Unusual',        data:prtg.map(x=>x.unusual), backgroundColor:'#fb923c', stack:'s', borderRadius:6, barThickness:16}
+      ]
+    },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false, events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins:{
+        legend:{ position:'bottom',
+          labels:{ filter:(item)=>['Выполненные','На паузе'].includes(item.text) }
+        },
+        tooltip:{callbacks:{label:(c)=>` ${c.dataset.label}: ${c.raw}`}}
+      },
+      scales:{ x:{beginAtZero:true, stacked:true, grid:{color:gridCol()}},
+               y:{stacked:true, grid:{display:false}, ticks:{autoSkip:false}} }
+    }
+  });
+
+  // AD
+  new Chart(document.getElementById('prtgPieChart'), {
+    type: 'doughnut',
+    data: { labels: ['Зарегистрированные', 'Заблокированные', 'Сброс пароля'],
+      datasets: [{ data: [60, 8, 32], backgroundColor: ['#22c55e', '#ef4444', '#3b82f6'], borderWidth: 0, hoverOffset:6 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '55%', events: CHART_EVENTS,
+      interaction:{ mode:'nearest', intersect:false },
+      plugins: { legend: { position: 'bottom', labels:{usePointStyle:true, boxWidth:10} },
+                 tooltip:{callbacks:{label:(c)=>`${c.label}: ${c.raw}`}} }
+    }
+  });
+})();
+
+/* ------- Тема ------- */
+document.getElementById('themeBtn').addEventListener('click', ()=>{
+  const cur = document.body.getAttribute('data-theme');
+  const next = (cur === 'light') ? 'dark' : 'light';
+  document.body.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = (next==='dark'?'☀️ Светлая':'🌙 Тёмная') + ' тема';
+  window.dispatchEvent(new Event('resize'));
+});
+
+/* ===== PDF экспорт (ITSM под БЗ только на время экспорта) ===== */
+async function exportOnePagePDF(){
+  const busy = document.getElementById('busy');
+  busy.classList.add('show');
+
+  const itsm = document.getElementById('itsmCard');
+  const kb   = document.getElementById('kbCard');
+  const itsmParent = itsm.parentNode;
+  const itsmNext   = itsm.nextSibling;
+  kb.parentNode.insertBefore(itsm, kb.nextSibling);
+
+  document.body.classList.add('pdf-onepage','pdf-clean');
+  await new Promise(r => setTimeout(r, 100));
+  window.dispatchEvent(new Event('resize'));
+  await new Promise(r => requestAnimationFrame(r));
+
+  const root = document.querySelector('.wrap');
+
+  const { jsPDF } = window.jspdf;
+  const probe = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4' });
+  const pageWmm = probe.internal.pageSize.getWidth();
+  const margin  = 12;
+  const innerWmm= pageWmm - margin*2;
+  const targetPxW = Math.round(300 * (innerWmm / 25.4));
+  const scale = Math.max(2, Math.min(6, targetPxW / Math.max(1, root.clientWidth)));
+
+  const canvas = await html2canvas(root, {
+    backgroundColor:'#ffffff',
+    scale: scale,
+    useCORS:true,
+    imageTimeout:0,
+    logging:false
+  });
+
+  const pdf = probe;
+  const pageW = pageWmm;
+  const pageH = pdf.internal.pageSize.getHeight();
+
+  const head = document.createElement('canvas');
+  const hx = 1200, hy = 120; head.width = hx; head.height = hy;
+  const hctx = head.getContext('2d');
+  hctx.fillStyle = '#111827';
+  hctx.font = '800 48px Inter, system-ui, sans-serif';
+  hctx.textAlign = 'center'; hctx.textBaseline = 'top';
+  hctx.fillText('QazCloud Дэшборд', hx/2, 8);
+  hctx.fillStyle = '#6b7280';
+  hctx.font = '600 24px Inter, system-ui, sans-serif';
+  const stampNow = new Date().toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  hctx.fillText(`Обновлено: ${stampNow}`, hx/2, 68);
+  const headerImg = head.toDataURL('image/png');
+
+  const headerW = pageW - margin*2;
+  const headerH = headerW * (hy / hx);
+  pdf.addImage(headerImg, 'PNG', margin, 8, headerW, headerH, undefined, 'FAST');
+
+  const topAfterHeader = 8 + headerH + 3;
+  pdf.setDrawColor(210,214,220); pdf.setLineWidth(0.2);
+  pdf.line(margin, topAfterHeader, pageW - margin, topAfterHeader);
+
+  const ratio = canvas.width / canvas.height;
+  const maxW  = pageW - margin*2;
+  const maxH  = pageH - (topAfterHeader + margin);
+
+  let drawW = maxW, drawH = drawW / ratio;
+  if (drawH > maxH) { drawH = maxH; drawW = drawH * ratio; }
+  const x = (pageW - drawW) / 2;
+  const y = topAfterHeader + 4;
+
+  pdf.setFillColor(255,255,255);
+  pdf.rect(x, y, drawW, drawH, 'F');
+  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', x, y, drawW, drawH, undefined, 'FAST');
+
+  pdf.save('QazCloud Дэшборд.pdf');
+
+  if (itsmNext) itsmParent.insertBefore(itsm, itsmNext); else itsmParent.appendChild(itsm);
+  document.body.classList.remove('pdf-onepage','pdf-clean');
+  busy.classList.remove('show');
+}
+document.getElementById('btnPdf').addEventListener('click', exportOnePagePDF);
+</script>
+</body>
+</html>
